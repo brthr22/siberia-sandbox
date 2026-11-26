@@ -43,7 +43,7 @@
 ### С интернетом
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/G0DS1NS/siberia-sandbox/main/install-siberia.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/brthr22/siberia-sandbox/main/install-siberia.sh | sudo bash
 ```
 
 ### После установки

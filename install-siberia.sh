@@ -7,20 +7,20 @@
 #    sudo bash install-offline.sh
 #
 #  ONLINE, one command on a clean dedicated Astra server:
-#    curl -fsSL https://raw.githubusercontent.com/G0DS1NS/siberia-sandbox/main/install-siberia.sh | sudo bash
+#    curl -fsSL https://raw.githubusercontent.com/brthr22/siberia-sandbox/main/install-siberia.sh | sudo bash
 #
 #  Options (environment variables):
 #    SIBERIA_ALLOWED_NETS="10.10.5.0/24,10.10.6.0/24"  only these subnets may open the UI/API
 #    SIBERIA_PORT=8080                                  HTTPS port
 #    SIBERIA_ADMIN=admin                                first administrator login
-#    SIBERIA_REPO=G0DS1NS/siberia-sandbox  SIBERIA_REF=main   source to install
+#    SIBERIA_REPO=brthr22/siberia-sandbox  SIBERIA_REF=main   source to install
 #    SIBERIA_SKIP_REPOS=1                               do not add Astra online repositories
 #    PIP_INDEX_URL=...                                  corporate PyPI mirror
 #  Re-running the script upgrades code and keeps data, users, secrets and certificates.
 # =============================================================================
 set -euo pipefail
 
-REPO="${SIBERIA_REPO:-G0DS1NS/siberia-sandbox}"
+REPO="${SIBERIA_REPO:-brthr22/siberia-sandbox}"
 REF="${SIBERIA_REF:-main}"
 PORT="${SIBERIA_PORT:-8080}"
 ADMIN="${SIBERIA_ADMIN:-admin}"

@@ -5,6 +5,7 @@ import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, AsyncIterator
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse,
@@ -42,7 +43,9 @@ app.include_router(intel.router)
 
 @app.exception_handler(LoginRequired)
 async def _to_login(request: Request, _exc: LoginRequired) -> RedirectResponse:
-    return RedirectResponse(f"/login?next={request.url.path}", status_code=303)
+    # only GET pages are safe to return to; POST-only routes would answer 405 after login
+    target = request.url.path if request.method == "GET" else "/"
+    return RedirectResponse(f"/login?next={quote(target)}", status_code=303)
 
 
 def _task_or_404(task_id: int) -> dict[str, Any]:

@@ -141,6 +141,8 @@ def update_user(request: Request, user_id: int, action: str = Form(""), role: st
                 raise users.UserError("нельзя отключить самого себя")
             users.set_active(user_id, action == "enable")
         elif action == "password":
+            if user_id == user["id"]:
+                raise users.UserError("свой пароль меняйте в Профиле (с вводом текущего пароля)")
             users.set_password(user_id, password)
         elif action == "revoke_token":
             users.revoke_token(user_id)

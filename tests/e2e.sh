@@ -33,6 +33,8 @@ for h in content-security-policy strict-transport-security x-frame-options x-con
   grep -qi "^$h:" <<<"$H" && ok "header $h" || bad "header $h"; done
 grep -qi '^server: uvicorn' <<<"$H" && bad "server banner hidden" || ok "server banner hidden"
 
+check "POST without session -> login?next=/" "$(curl -sk -o /dev/null -w '%{redirect_url}' -X POST "$B/admin/users/1/update" | sed 's|https://127.0.0.1:[0-9]*||')" "/login?next=/"
+
 echo "== login"
 check "admin login" "$(login "$TMP/a" "$ADMIN_USER" "$ADMIN_PW")" 303
 grep -q 'siberia_session' "$TMP/a" && ok "session cookie set" || bad "session cookie set"
@@ -45,6 +47,9 @@ for u in e2e-analyst-$RUN:analyst e2e-viewer-$RUN:viewer e2e-analyst2-$RUN:analy
   name=${u%%:*}; role=${u##*:}
   curl -sk -b "$TMP/a" -o /dev/null -d "csrf=$T" -d "username=$name" -d "full_name=E2E" -d "password=E2e-Passw0rd-x" -d "role=$role" "$B/admin/users/create"
 done
+ADMIN_ID=$(curl -sk -b "$TMP/a" "$B/api/me" | python3 -c 'import sys,json; print(json.load(sys.stdin)["id"])')
+check "admin cannot reset own password from users table" "$(code -b "$TMP/a" -d "csrf=$T" -d action=password -d password=Other-Passw0rd-1 "$B/admin/users/$ADMIN_ID/update")" 400
+check "admin password unchanged" "$(login "$TMP/a2" "$ADMIN_USER" "$ADMIN_PW")" 303
 check "weak password rejected" "$(code -b "$TMP/a" -d "csrf=$T" -d username=e2e-weak-$RUN -d password=123 -d role=viewer "$B/admin/users/create")" 400
 check "users page without CSRF -> 403" "$(code -b "$TMP/a" -d username=x -d password=Abcdefgh-123 -d role=viewer "$B/admin/users/create")" 403
 check "analyst login" "$(login "$TMP/n" e2e-analyst-$RUN E2e-Passw0rd-x)" 303

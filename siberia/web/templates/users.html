@@ -26,10 +26,16 @@
           <button class="btn small {{ 'danger' if p.active }}">{{ 'Отключить' if p.active else 'Включить' }}</button></form>
         {% if p.has_token %}<form method="post" action="/admin/users/{{ p.id }}/update"><input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="action" value="revoke_token"><button class="btn small">Отозвать токен</button></form>{% endif %}
-        <form class="inline" method="post" action="/admin/users/{{ p.id }}/update"><input type="hidden" name="csrf" value="{{ csrf }}">
+        {% if p.id == user.id %}
+          <a class="btn small" href="/profile">Сменить свой пароль</a>
+        {% else %}
+        <form class="inline" method="post" action="/admin/users/{{ p.id }}/update" autocomplete="off"
+              data-confirm="Сбросить пароль пользователю {{ p.username }}?"><input type="hidden" name="csrf" value="{{ csrf }}">
           <input type="hidden" name="action" value="password">
-          <input type="password" name="password" placeholder="новый пароль" minlength="10" required class="short">
+          <input type="password" name="password" placeholder="новый пароль" minlength="10" required class="short"
+                 autocomplete="new-password" data-lpignore="true">
           <button class="btn small">Сбросить</button></form>
+        {% endif %}
       </td>
     </tr>
   {% endfor %}
@@ -45,7 +51,7 @@
     <label>ФИО <input name="full_name" maxlength="100"></label>
   </div>
   <div class="form-row">
-    <label>Пароль <input type="password" name="password" minlength="10" required autocomplete="new-password"></label>
+    <label>Пароль <input type="password" name="password" minlength="10" required autocomplete="new-password" data-lpignore="true"></label>
     <label>Роль <select name="role">{% for r in roles %}<option value="{{ r }}" {{ 'selected' if r == 'analyst' }}>{{ role_ru[r] }}</option>{% endfor %}</select></label>
   </div>
   <button class="btn primary" type="submit">Создать</button>

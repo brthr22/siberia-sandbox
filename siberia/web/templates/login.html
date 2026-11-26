@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Вход · {{ product }}{% endblock %}
+{% block content %}
+<div class="login-wrap">
+  <form class="card login" method="post" action="/login" autocomplete="on">
+    <img src="/static/logo.svg" alt="" width="56" height="56">
+    <h1>SIBERIA <span class="accent">SANDBOX</span></h1>
+    <p class="muted">Вход для сотрудников отдела ИБ</p>
+    {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <label>Логин <input name="username" autocomplete="username" required autofocus maxlength="64"></label>
+    <label>Пароль <input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>
+    <button class="btn primary" type="submit">Войти</button>
+    <p class="muted small author">Разработчик: {{ author }}</p>
+  </form>
+</div>
+{% endblock %}

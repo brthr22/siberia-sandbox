@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "_macros.html" import task_table %}
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>Песочница для Linux-вредоносов</h1>
+    <p class="muted">Статический разбор ELF/PE/скриптов, YARA, детонация в bubblewrap с изоляцией сети,
+      трассировка через auditd, FakeNet (DNS/HTTP/TLS), сигнатуры с привязкой к MITRE ATT&amp;CK.</p>
+  </div>
+  <div class="stats">
+    <div class="stat"><b>{{ stats.total }}</b><span>анализов</span></div>
+    <div class="stat"><b>{{ stats.unique }}</b><span>уникальных</span></div>
+    <div class="stat v-malicious"><b>{{ stats.by_verdict.get('malicious', 0) }}</b><span>вредоносных</span></div>
+    <div class="stat v-suspicious"><b>{{ stats.by_verdict.get('suspicious', 0) }}</b><span>подозрительных</span></div>
+    <div class="stat"><b>{{ stats.by_status.get('pending', 0) + stats.by_status.get('running', 0) }}</b><span>в работе</span></div>
+  </div>
+</section>
+
+<section class="grid-2">
+  {% if has_role(user, 'analyst') %}
+  <form class="card upload" action="/submit" method="post" enctype="multipart/form-data" id="upload-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <h2>Новый анализ</h2>
+    <label class="drop" id="drop">
+      <input type="file" name="file" id="file-input" required>
+      <span class="drop-text" id="drop-text">Перетащите файл сюда или нажмите для выбора<br>
+        <small class="muted">до {{ settings.max_upload_mb }} МБ · ELF, скрипты, PE (статика), архивы</small></span>
+    </label>
+    <div class="form-row">
+      <label>Время детонации, с
+        <input type="number" name="timeout" min="10" max="{{ settings.max_timeout }}" value="{{ settings.default_timeout }}"></label>
+      <label>Теги
+        <input name="tags" placeholder="mirai, phishing"></label>
+    </div>
+    <label>Аргументы командной строки
+      <input name="args" placeholder="--daemon -c config"></label>
+    <div class="form-row checks">
+      <label class="check"><input type="checkbox" name="static_only" value="true"> Только статика</label>
+      <label class="check"><input type="checkbox" name="unpack" value="true" checked> Распаковать архив</label>
+      <label>Пароль архива <input name="archive_password" placeholder="{{ settings.archive_password }}"></label>
+    </div>
+    <button class="btn primary" type="submit">Запустить анализ</button>
+  </form>
+  {% else %}
+  <div class="card"><h2>Новый анализ</h2><p class="muted">Роль «{{ role_ru[user.role] }}» позволяет только просматривать отчёты. Для загрузки образцов обратитесь к администратору.</p></div>
+  {% endif %}
+
+  <div class="card">
+    <h2>Как это работает</h2>
+    <ol class="steps">
+      <li><b>Статика</b> — хеши, энтропия, секции ELF, импорты, упаковщики, строки и IOC, YARA.</li>
+      <li><b>Изоляция</b> — отдельная сетевая namespace, bwrap (pid/ipc/uts), uid 64000, no_new_privs, лимиты памяти и процессов.</li>
+      <li><b>FakeNet</b> — весь TCP/DNS трафик заворачивается на фейковые сервисы, пишется PCAP.</li>
+      <li><b>auditd</b> — exec, файлы, сокеты, kill, ptrace, prctl, модули ядра; ptrace-lock Astra не отключается.</li>
+      <li><b>Вердикт</b> — 39 поведенческих сигнатур + YARA, матрица ATT&amp;CK, балл 0–10, выгрузка JSON/IOC/PCAP/дропов.</li>
+    </ol>
+  </div>
+</section>
+
+<section>
+  <div class="section-head"><h2>Последние анализы</h2><a href="/tasks">Все →</a></div>
+  {{ task_table(tasks) }}
+</section>
+{% endblock %}

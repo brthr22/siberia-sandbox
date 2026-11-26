@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Профиль · {{ product }}{% endblock %}
+{% block content %}
+<h1>Профиль</h1>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+{% if message %}<div class="notice">{{ message }}</div>{% endif %}
+<div class="grid-2">
+  <div class="card">
+    <h3>Учётная запись</h3>
+    <dl class="kv">
+      <dt>Логин</dt><dd>{{ me.username }}</dd>
+      <dt>Имя</dt><dd>{{ me.full_name or '—' }}</dd>
+      <dt>Роль</dt><dd>{{ role_ru[me.role] }}</dd>
+      <dt>Последний вход</dt><dd>{{ me.last_login|ts }}</dd>
+    </dl>
+  </div>
+  <form class="card form" method="post" action="/profile/password">
+    <h3>Смена пароля</h3>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Текущий пароль <input type="password" name="current" autocomplete="current-password" required></label>
+    <label>Новый пароль <input type="password" name="new" autocomplete="new-password" minlength="10" required></label>
+    <label>Повтор <input type="password" name="repeat" autocomplete="new-password" minlength="10" required></label>
+    <button class="btn" type="submit">Сменить пароль</button>
+    <p class="muted small">Минимум 10 символов, буквы и цифры. После смены все сессии завершаются.</p>
+  </form>
+</div>
+{% if has_role(user, 'analyst') %}
+<div class="card">
+  <h3>API-токен</h3>
+  {% if token %}
+    <p>Скопируйте токен сейчас — повторно он показан не будет:</p>
+    <pre class="copy" data-copy="{{ token }}">{{ token }}</pre>
+  {% else %}
+    <p class="muted">{{ 'Токен выпущен.' if me.has_token else 'Токен не выпущен.' }} Хранится только хеш токена.</p>
+  {% endif %}
+  <div class="row-actions">
+    <form method="post" action="/profile/token"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="issue"><button class="btn">{{ 'Перевыпустить' if me.has_token else 'Выпустить' }}</button></form>
+    {% if me.has_token %}<form method="post" action="/profile/token"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="revoke"><button class="btn danger">Отозвать</button></form>{% endif %}
+  </div>
+  <h4>Пример</h4>
+  <pre>curl -k -H "Authorization: Bearer $TOKEN" -F file=@sample.elf -F timeout=60 https://{{ request.url.netloc }}/api/submit
+curl -k -H "Authorization: Bearer $TOKEN" https://{{ request.url.netloc }}/api/task/1
+curl -k -H "Authorization: Bearer $TOKEN" https://{{ request.url.netloc }}/api/hash/&lt;sha256&gt;</pre>
+</div>
+{% endif %}
+{% endblock %}

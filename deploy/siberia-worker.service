@@ -1,0 +1,24 @@
+[Unit]
+Description=SIBERIA SANDBOX analysis worker
+After=network.target auditd.service
+Requires=auditd.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/siberia/siberia.env
+WorkingDirectory=/opt/siberia
+ExecStart=/opt/siberia/venv/bin/python -m siberia.worker
+Restart=on-failure
+RestartSec=5
+# root is required for netns, tcpdump and reading the audit log; samples run as uid 64000
+User=root
+Nice=5
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectClock=yes
+TasksMax=2048
+MemoryMax=75%
+
+[Install]
+WantedBy=multi-user.target

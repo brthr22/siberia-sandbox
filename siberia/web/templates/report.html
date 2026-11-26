@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status_badge, proc_node, list_box %}
+{% block title %}#{{ task.id }} {{ task.filename }} · {{ product }}{% endblock %}
+{% block content %}
+<section class="report-head" data-task="{{ task.id }}" data-status="{{ task.status }}">
+  <div class="gauge v-{{ task.verdict or 'none' }}" style="--score: {{ (task.score or 0) * 10 }}">
+    <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="track"/><circle cx="60" cy="60" r="52" class="bar"/></svg>
+    <div class="gauge-val">{% if task.status == 'reported' %}{{ '%.1f'|format(task.score) }}<small>/10</small>{% else %}…{% endif %}</div>
+  </div>
+  <div class="head-info">
+    <h1>{{ task.filename }} {{ status_badge(task) }}</h1>
+    <div class="mono hash-line"><span class="muted">SHA256</span> <span class="copy" data-copy="{{ task.sha256 }}">{{ task.sha256 }}</span></div>
+    <div class="muted">#{{ task.id }} · {{ task.size|size }} · {{ task.file_type or 'тип определяется…' }}</div>
+    {% if report and report.families %}<div>{% for f in report.families %}<span class="family">{{ f }}</span>{% endfor %}</div>{% endif %}
+    <div class="muted">{{ task.owner or '—' }} · создан {{ task.created_at|ts }}{% if task.finished_at %} · завершён {{ task.finished_at|ts }}{% endif %}
+      {% for tag in task.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</div>
+    {% if task.error %}<div class="alert">{{ task.error }}</div>{% endif %}
+  </div>
+  <div class="actions">
+    {% if report %}
+      <a class="btn" href="/task/{{ task.id }}/report.json">JSON</a>
+      <a class="btn" href="/task/{{ task.id }}/iocs.txt">IOC</a>
+      <a class="btn" href="/task/{{ task.id }}/stix.json" title="STIX 2.1 bundle">STIX</a>
+      <a class="btn" href="/task/{{ task.id }}/misp.json" title="MISP event">MISP</a>
+    {% endif %}
+    {% if has_role(user, 'analyst') %}
+      {% if report and report.dynamic.pcap %}<a class="btn" href="/task/{{ task.id }}/pcap">PCAP</a>{% endif %}
+      <a class="btn" href="/task/{{ task.id }}/sample" title="zip, пароль infected">Образец</a>
+      <form method="post" action="/task/{{ task.id }}/rerun"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Повторить</button></form>
+      {% if task.owner == user.username or has_role(user, 'admin') %}
+      <form method="post" action="/task/{{ task.id }}/delete" data-confirm="Удалить задачу #{{ task.id }} и все артефакты?"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn danger">Удалить</button></form>
+      {% endif %}
+    {% endif %}
+  </div>
+</section>
+
+{% if not report %}
+  <div class="card waiting">{% if task.status in ('pending', 'running') %}<i class="spin"></i> Анализ выполняется, страница обновится автоматически…{% else %}Отчёт недоступен.{% endif %}</div>
+{% else %}
+{% set b = report.behavior %}{% set s = report.static %}{% set d = report.dynamic %}
+<nav class="tabs" role="tablist">
+  {% for id, label in [('overview', 'Обзор'), ('sigs', 'Сигнатуры · ' ~ report.signatures|length), ('procs', 'Процессы'),
+                       ('files', 'Файлы'), ('net', 'Сеть'), ('static', 'Статика'), ('strings', 'Строки'),
+                       ('timeline', 'Таймлайн · ' ~ report.event_total), ('iocs', 'IOC'), ('output', 'Вывод')] %}
+    <button class="tab{{ ' active' if loop.first }}" data-tab="{{ id }}" role="tab">{{ label }}</button>
+  {% endfor %}
+</nav>
+
+<section class="tab-panel active" id="tab-overview">
+  <div class="grid-2">
+    <div class="card">
+      <h3>Ключевые находки</h3>
+      {% for h in report.signatures[:8] %}
+        <div class="sig-mini sev-{{ h.severity }}"><span class="sev">{{ h.severity }}</span>{{ h.title }}</div>
+      {% else %}<p class="muted">Подозрительного поведения не обнаружено.</p>{% endfor %}
+    </div>
+    <div class="card">
+      <h3>Сводка</h3>
+      <dl class="kv">
+        <dt>Тип</dt><dd>{{ s.info.type.description }}</dd>
+        <dt>MIME</dt><dd class="mono">{{ s.info.type.mime }}</dd>
+        <dt>Энтропия</dt><dd>{{ s.info.entropy }}{% if s.info.entropy > 7.2 %} <span class="tag warn">высокая</span>{% endif %}</dd>
+        <dt>Детонация</dt><dd>{% if d.skipped %}<span class="muted">{{ d.skipped }}</span>{% else %}{{ d.duration }} с{% if d.timed_out %} (таймаут){% else %}, код {{ d.exit_code }}{% endif %}{% endif %}</dd>
+        <dt>Событий auditd</dt><dd>{{ report.event_total }}</dd>
+        <dt>Процессов</dt><dd>{{ b.commands|length if b else 0 }}</dd>
+        <dt>Сеть</dt><dd>{{ (b.connections|length) if b else 0 }} соед. · {{ (b.dns|length) if b else 0 }} DNS · {{ (b.http|length) if b else 0 }} HTTP</dd>
+        <dt>Дроп-файлы</dt><dd>{{ (d.dropped or [])|length }}</dd>
+        <dt>Время анализа</dt><dd>{{ report.analysis_seconds }} с</dd>
+      </dl>
+    </div>
+  </div>
+  <div class="card">
+    <h3>MITRE ATT&amp;CK</h3>
+    <div class="matrix">
+      {% for tid, tname in tactic_order %}
+        <div class="tactic{{ ' hit' if matrix.get(tid) }}">
+          <div class="tactic-name">{{ tname }}</div>
+          {% for tech, name in matrix.get(tid, []) %}
+            <a class="tech" href="https://attack.mitre.org/techniques/{{ tech|replace('.', '/') }}/" target="_blank" rel="noopener noreferrer">
+              <b>{{ tech }}</b> {{ name }}</a>
+          {% endfor %}
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% if report.configs %}
+  <div class="card"><h3>Извлечённая конфигурация <span class="count">{{ report.configs|length }}</span></h3>
+    {% for c in report.configs %}
+      <div class="config"><div><span class="family">{{ c.family }}</span> <span class="muted">{{ c.type }}</span></div>
+        <dl class="kv mono">{% for k, v in c.items() if k not in ('family', 'type') %}
+          <dt>{{ k }}</dt><dd>{% if v is string %}{{ v }}{% else %}{% for x in v %}<div class="copy" data-copy="{{ x }}">{{ x }}</div>{% endfor %}{% endif %}</dd>{% endfor %}</dl></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if same_hash or similar %}
+  <div class="grid-2">
+    {% if same_hash %}<div class="card"><h3>Другие анализы этого файла</h3>
+      {% for t in same_hash %}<a class="tag" href="/task/{{ t.id }}">#{{ t.id }} {{ verdict_ru.get(t.verdict, t.status) }}</a>{% endfor %}</div>{% endif %}
+    {% if similar %}<div class="card"><h3>Похожие образцы (то же семейство)</h3>
+      {% for t in similar %}<a class="tag" href="/task/{{ t.id }}">#{{ t.id }} {{ t.filename[:24] }}</a>{% endfor %}</div>{% endif %}
+  </div>
+  {% endif %}
+  <div class="card" id="comments"><h3>Комментарии аналитиков <span class="count">{{ comments|length }}</span></h3>
+    {% for c in comments %}<div class="comment"><div class="muted small"><b>{{ c.username }}</b> · {{ c.ts|ts }}</div><div class="comment-text">{{ c.text }}</div></div>
+    {% else %}<p class="muted">Комментариев пока нет.</p>{% endfor %}
+    <form method="post" action="/task/{{ task.id }}/comment" class="comment-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <textarea name="text" rows="2" maxlength="2000" required placeholder="Вывод, инцидент, ссылка на заявку…"></textarea>
+      <button class="btn">Добавить</button>
+    </form>
+  </div>
+</section>
+
+<section class="tab-panel" id="tab-sigs">
+  {% for h in report.signatures %}
+    <details class="sig sev-{{ h.severity }}" {{ 'open' if h.severity >= 4 }}>
+      <summary><span class="sev">{{ h.severity }}</span><span class="sig-title">{{ h.title }}</span>
+        {% for t in h.mitre %}<span class="tag mitre">{{ t }}</span>{% endfor %}<span class="tag">{{ h.source }}</span></summary>
+      <ul class="plain mono">{% for e in h.evidence %}<li>{{ e }}</li>{% endfor %}</ul>
+    </details>
+  {% else %}<div class="card muted">Сигнатуры не сработали.</div>{% endfor %}
+</section>
+
+<section class="tab-panel" id="tab-procs">
+  <div class="card">
+    <h3>Дерево процессов</h3>
+    {% if b and b.process_tree %}<ul class="tree">{% for n in b.process_tree %}{{ proc_node(n) }}{% endfor %}</ul>
+    {% else %}<p class="muted">Нет данных о процессах.</p>{% endif %}
+  </div>
+  {% if b %}{{ list_box('Выполненные команды', b.commands) }}
+  {% if b.kills %}{{ list_box('Сигналы процессам', b.kills) }}{% endif %}{% endif %}
+</section>
+
+<section class="tab-panel" id="tab-files">
+  {% if b %}
+  <div class="grid-2">
+    {{ list_box('Запись / создание', b.files_written) }}
+    {{ list_box('Неудачные попытки записи', b.failed_writes) }}
+    {{ list_box('Удаление', b.files_deleted) }}
+    {{ list_box('Переименование', b.files_renamed) }}
+    {{ list_box('Смена прав', b.files_chmod) }}
+    {{ list_box('Чтение', b.files_read) }}
+  </div>{% endif %}
+  <div class="card"><h3>Дроп-файлы <span class="count">{{ (d.dropped or [])|length }}</span></h3>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Путь</th><th>Размер</th><th>Тип</th><th>YARA</th><th></th></tr></thead><tbody>
+    {% for f in d.dropped or [] %}
+      <tr><td class="mono">{{ f.path }}</td><td>{{ f.size|size }}</td><td class="muted">{{ (f.type or '')[:60] }}</td>
+        <td>{% for fam in f.families or [] %}<span class="family">{{ fam }}</span>{% endfor %}{% for y in f.yara or [] %}<span class="tag warn">{{ y }}</span>{% endfor %}</td>
+        <td>{% if f.sha256 and has_role(user, 'analyst') %}<a href="/task/{{ task.id }}/dropped/{{ f.sha256 }}">скачать</a>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">Нет файлов</td></tr>{% endfor %}
+    </tbody></table></div></div>
+</section>
+
+<section class="tab-panel" id="tab-net">
+  {% if b %}
+  <div class="grid-2">
+    {{ list_box('DNS-запросы', b.dns) }}
+    <div class="card"><h3>Соединения <span class="count">{{ b.connections|length }}</span></h3>
+      <ul class="plain mono">{% for c in b.connections %}<li>{{ c.ip }}:{{ c.port }} <span class="muted">{{ c.comm }} · {{ c.syscall }}</span></li>{% else %}<li class="muted">—</li>{% endfor %}</ul></div>
+  </div>
+  <div class="card"><h3>HTTP <span class="count">{{ b.http|length }}</span></h3>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Метод</th><th>Host</th><th>Путь</th><th>User-Agent</th><th>Назначение</th></tr></thead><tbody>
+    {% for h in b.http %}<tr><td>{{ h.method }}</td><td class="mono">{{ h.host }}</td><td class="mono ellipsis">{{ h.path }}</td><td class="muted ellipsis">{{ h.user_agent }}</td><td class="mono">{{ h.dst }}:{{ h.dport }}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">Нет HTTP</td></tr>{% endfor %}</tbody></table></div></div>
+  <div class="grid-2">
+    {{ list_box('TLS (SNI)', b.tls) }}
+    {{ list_box('Слушающие порты', b.binds) }}
+  </div>
+  {{ list_box('Прочий TCP', b.raw_tcp) }}
+  {% set pa = d.pcap_analysis or {} %}
+  <div class="card"><h3>Потоки из PCAP <span class="count">{{ (pa.flows or [])|length }}</span> <span class="muted small">{{ pa.packets or 0 }} пакетов</span></h3>
+    <div class="table-wrap"><table class="table compact"><thead><tr><th>Протокол</th><th>Источник</th><th>Назначение</th><th>Пакеты</th><th>Байты</th></tr></thead><tbody>
+    {% for f in pa.flows or [] %}<tr><td>{{ f.proto }}</td><td class="mono">{{ f.src }}:{{ f.sport }}</td><td class="mono">{{ f.dst }}:{{ f.dport }}</td><td>{{ f.packets }}</td><td>{{ f.bytes|size }}</td></tr>
+    {% else %}<tr><td colspan="5" class="empty">Трафика нет</td></tr>{% endfor %}</tbody></table></div>
+    {% if pa.dns %}<h4>DNS из PCAP</h4><ul class="plain mono">{% for q in pa.dns if q.response %}<li>{{ q.qname }} → {{ q.answers|join(', ') or '—' }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  {% else %}<div class="card muted">Динамический анализ не выполнялся.</div>{% endif %}
+</section>
+
+<section class="tab-panel" id="tab-static">
+  <div class="grid-2">
+    <div class="card"><h3>Хеши</h3><dl class="kv mono">
+      {% for k, v in s.info.hashes.items() %}<dt>{{ k|upper }}</dt><dd class="copy" data-copy="{{ v }}">{{ v }}</dd>{% endfor %}</dl></div>
+    {% if s.elf %}<div class="card"><h3>ELF</h3><dl class="kv">
+      {% for k, v in (s.elf.header or {}).items() %}<dt>{{ k }}</dt><dd class="mono">{{ v }}</dd>{% endfor %}
+      <dt>Библиотеки</dt><dd class="mono">{{ (s.elf.libraries or [])|join(', ') or '—' }}</dd>
+      <dt>Статический</dt><dd>{{ 'да' if s.elf.statically_linked else 'нет' }}</dd>
+      <dt>Stripped</dt><dd>{{ 'да' if s.elf.stripped else 'нет' }}</dd>
+      <dt>Упаковщик</dt><dd>{{ (s.elf.packers or [])|join(', ') or '—' }}</dd></dl></div>{% endif %}
+    {% if s.pe %}<div class="card"><h3>PE</h3><dl class="kv">
+      <dt>Компиляция</dt><dd>{{ s.pe.compile_time }}</dd><dt>imphash</dt><dd class="mono">{{ s.pe.imphash }}</dd>
+      <dt>DLL</dt><dd>{{ 'да' if s.pe.is_dll else 'нет' }}</dd></dl></div>{% endif %}
+  </div>
+  {% set sections = (s.elf or s.pe or {}).get('sections', []) %}
+  {% if sections %}<div class="card"><h3>Секции</h3><div class="table-wrap"><table class="table"><thead><tr><th>Имя</th><th>Размер</th><th>Энтропия</th></tr></thead><tbody>
+    {% for sec in sections %}<tr><td class="mono">{{ sec.name }}</td><td>{{ (sec.size or sec.rsize or 0)|size }}</td>
+      <td><div class="ent"><i style="width: {{ (sec.entropy / 8 * 100)|round }}%" class="{{ 'hot' if sec.entropy > 7.2 }}"></i><span>{{ sec.entropy }}</span></div></td></tr>{% endfor %}
+  </tbody></table></div></div>{% endif %}
+  {% set susp = (s.elf or s.pe or {}).get('suspicious_imports', {}) %}
+  {% if susp %}<div class="card"><h3>Подозрительные импорты</h3><dl class="kv">{% for k, v in susp.items() %}<dt class="mono">{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl></div>{% endif %}
+  {% if s.script %}<div class="card"><h3>Скрипт</h3>
+    {% for p in s.script.patterns %}<div class="sig-mini sev-3"><span class="sev">!</span>{{ p.description }} <span class="mono muted">{{ p.matches|join(' | ') }}</span></div>{% endfor %}
+    {% if s.script.decoded_base64 %}<h4>Декодированный base64</h4>{% for blob in s.script.decoded_base64 %}<pre>{{ blob }}</pre>{% endfor %}{% endif %}
+  </div>{% endif %}
+  <div class="card"><h3>YARA</h3>
+    {% for m in s.yara.matches %}<details class="sig sev-{{ m.meta.severity or 3 }}"><summary><span class="sev">Y</span>{{ m.rule }} <span class="muted">{{ m.meta.description }}</span></summary>
+      <ul class="plain mono">{% for st in m.strings %}<li>{{ st }}</li>{% endfor %}</ul></details>
+    {% else %}<p class="muted">Совпадений нет.</p>{% endfor %}
+    {% for e in s.yara.errors or [] %}<div class="alert">{{ e }}</div>{% endfor %}
+  </div>
+</section>
+
+<section class="tab-panel" id="tab-strings">
+  <div class="card"><h3>Строки <span class="count">{{ s.strings.count }}</span></h3>
+    <input class="filter" data-filter="#strings-list" placeholder="Фильтр строк…">
+    <ul class="plain mono scroll" id="strings-list">{% for st in s.strings.sample %}<li>{{ st }}</li>{% endfor %}</ul></div>
+  {% if s.strings.suspicious %}<div class="card"><h3>Подозрительные маркеры</h3><dl class="kv">
+    {% for cat, toks in s.strings.suspicious.items() %}<dt>{{ cat }}</dt><dd class="mono">{{ toks|join(', ') }}</dd>{% endfor %}</dl></div>{% endif %}
+</section>
+
+<section class="tab-panel" id="tab-timeline">
+  <div class="card"><h3>События auditd</h3>
+    <input class="filter" data-filter="#timeline tbody" placeholder="Фильтр: exec, /etc, connect…">
+    <div class="table-wrap scroll"><table class="table compact" id="timeline"><thead><tr><th>t, с</th><th>PID</th><th>comm</th><th>Событие</th><th>Объект</th><th>OK</th></tr></thead><tbody>
+    {% set t0 = report.timeline[0].ts if report.timeline else 0 %}
+    {% for e in report.timeline %}<tr class="k-{{ e.kind }}"><td class="muted">{{ '%.3f'|format(e.ts - t0) }}</td><td>{{ e.pid }}</td><td class="mono">{{ e.comm }}</td>
+      <td>{{ e.kind }}</td><td class="mono ellipsis">{{ e.target or (e.argv|join(' ') if e.argv) or (e.sockaddr.ip ~ ':' ~ e.sockaddr.port if e.sockaddr and e.sockaddr.ip) or '' }}</td>
+      <td>{{ '✓' if e.success else '✗' }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% if report.event_total > report.timeline|length %}<p class="muted">Показаны первые {{ report.timeline|length }} из {{ report.event_total }}.</p>{% endif %}
+  </div>
+</section>
+
+<section class="tab-panel" id="tab-iocs">
+  <div class="grid-2">{% for kind, vals in report.iocs.items() %}{{ list_box(kind, vals) }}{% else %}<div class="card muted">IOC не найдены.</div>{% endfor %}</div>
+</section>
+
+<section class="tab-panel" id="tab-output">
+  <div class="card"><h3>Команда</h3><pre>{{ (d.command or [])|join(' ') }}</pre></div>
+  <div class="card"><h3>stdout</h3><pre class="scroll">{{ d.stdout or '—' }}</pre></div>
+  <div class="card"><h3>stderr</h3><pre class="scroll">{{ d.stderr or '—' }}</pre></div>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,55 @@
+{% macro status_badge(task) -%}
+  {%- if task.status == 'reported' -%}
+    <span class="badge v-{{ task.verdict }}">{{ verdict_ru.get(task.verdict, task.verdict) }} · {{ '%.1f'|format(task.score or 0) }}</span>
+  {%- elif task.status == 'running' -%}<span class="badge s-running"><i class="spin"></i>Анализ</span>
+  {%- elif task.status == 'pending' -%}<span class="badge s-pending">В очереди</span>
+  {%- else -%}<span class="badge s-failed" title="{{ task.error or '' }}">Ошибка</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro task_table(tasks) %}
+<div class="table-wrap">
+<table class="table">
+  <thead><tr><th>#</th><th>Файл</th><th>SHA256</th><th>Тип</th><th>Результат</th><th>Автор</th><th>Создан</th></tr></thead>
+  <tbody>
+  {% for t in tasks %}
+    <tr class="row-link" data-href="/task/{{ t.id }}">
+      <td class="muted">{{ t.id }}</td>
+      <td><a href="/task/{{ t.id }}">{{ t.filename }}</a>
+        {% for tag in t.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</td>
+      <td class="mono hash" title="{{ t.sha256 }}">{{ t.sha256[:16] }}…</td>
+      <td class="muted ellipsis" title="{{ t.file_type or '' }}">{{ (t.file_type or '—')[:40] }}</td>
+      <td>{{ status_badge(t) }}</td>
+      <td class="muted">{{ t.owner or '—' }}</td>
+      <td class="muted nowrap">{{ t.created_at|ts }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="empty">Пока нет анализов — загрузите первый образец.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}
+
+{% macro proc_node(node, depth=0) %}
+  <li>
+    <div class="proc">
+      <span class="pid">{{ node.pid }}</span>
+      <span class="mono">{{ node.exe or '?' }}</span>
+      {% if node.forked %}<span class="tag">fork</span>{% endif %}
+      {% if node.argv|length > 1 %}<div class="argv mono">{{ node.argv|join(' ') }}</div>{% endif %}
+    </div>
+    {% if node.children and depth < 40 %}
+      <ul>{% for c in node.children %}{{ proc_node(c, depth + 1) }}{% endfor %}</ul>
+    {% endif %}
+  </li>
+{% endmacro %}
+
+{% macro list_box(title, items, mono=true) %}
+  <div class="card">
+    <h3>{{ title }} <span class="count">{{ items|length }}</span></h3>
+    {% if items %}
+      <ul class="plain {{ 'mono' if mono }}">{% for i in items %}<li>{{ i }}</li>{% endfor %}</ul>
+    {% else %}<p class="muted">—</p>{% endif %}
+  </div>
+{% endmacro %}

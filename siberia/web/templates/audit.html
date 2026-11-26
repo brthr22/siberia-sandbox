@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Журнал действий · {{ product }}{% endblock %}
+{% block content %}
+<div class="section-head">
+  <h1>Журнал действий</h1>
+  <form class="filters" method="get"><input name="q" value="{{ q }}" placeholder="Пользователь, действие, IP, объект"><button class="btn">Найти</button></form>
+</div>
+<div class="table-wrap card flush">
+<table class="table compact">
+  <thead><tr><th>Время</th><th>Пользователь</th><th>IP</th><th>Действие</th><th>Объект</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr class="{{ 'warn-row' if r.action in ('login_failed', 'login_locked') }}">
+      <td class="nowrap muted">{{ r.ts|ts }}</td><td>{{ r.username }}</td><td class="mono">{{ r.ip }}</td>
+      <td><span class="tag">{{ r.action }}</span></td><td class="mono">{{ r.target }}</td></tr>
+  {% else %}<tr><td colspan="5" class="empty">Записей нет</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="pager">
+  {% if page > 1 %}<a class="btn" href="?q={{ q|urlencode }}&page={{ page - 1 }}">← Назад</a>{% endif %}
+  <span class="muted">стр. {{ page }}</span>
+  {% if has_next %}<a class="btn" href="?q={{ q|urlencode }}&page={{ page + 1 }}">Дальше →</a>{% endif %}
+</div>
+{% endblock %}

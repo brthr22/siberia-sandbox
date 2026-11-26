@@ -1,0 +1,12 @@
+## SIBERIA SANDBOX — syscall tracing for the detonation uid only (64000).
+## Installed to /etc/audit/rules.d/50-siberia.rules
+-b 16384
+--backlog_wait_time 60000
+-a always,exit -F arch=b64 -F uid=64000 -S execve,execveat -k siberia
+-a always,exit -F arch=b64 -F uid=64000 -S open,openat,creat,unlink,unlinkat,rename,renameat,renameat2 -k siberia
+-a always,exit -F arch=b64 -F uid=64000 -S chmod,fchmodat,mkdir,mkdirat,symlink,symlinkat -k siberia
+-a always,exit -F arch=b64 -F uid=64000 -S connect,bind,sendto -k siberia
+-a always,exit -F arch=b64 -F uid=64000 -S clone,clone3,fork,vfork,kill,ptrace,prctl,setuid,setgid -k siberia
+-a always,exit -F arch=b64 -F uid=64000 -S init_module,finit_module,memfd_create -k siberia
+-a always,exit -F arch=b32 -F uid=64000 -S execve,open,openat,unlink,unlinkat,rename,chmod,mkdir -k siberia
+-a always,exit -F arch=b32 -F uid=64000 -S fork,clone,vfork,kill,ptrace,setuid,socketcall -k siberia

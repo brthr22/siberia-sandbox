@@ -1,5 +1,6 @@
 #!/bin/bash
-# Build the SIBERIA SANDBOX offline bundle on an Astra Linux 1.8 x86_64 machine WITH internet.
+# Build the SIBERIA SANDBOX offline bundle on an Astra Linux x86_64 machine WITH internet.
+# Build on the same series you deploy to: a 1.7 bundle on 1.7, a 1.8 bundle on 1.8.
 #   sudo bash tools/build-offline.sh [OUTPUT_DIR]
 # Result: OUTPUT_DIR/siberia-sandbox-offline-<ver>/ (+ .tar.gz) containing
 #   install-offline.sh  install-siberia.sh  debs/ (local apt repo)  wheels/ (pip)  source  SHA256SUMS
@@ -10,7 +11,9 @@ export LC_ALL=C   # apt output is parsed below; localized "Кандидат:" wo
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${1:-$ROOT/dist}
 VER=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$ROOT/siberia/__init__.py")
-NAME=siberia-sandbox-offline-$VER
+ASTRA_SERIES=$(cut -d. -f1,2 /etc/astra_version 2>/dev/null || echo unknown)
+[[ $ASTRA_SERIES =~ ^1\.[78]$ ]] || { echo "build on Astra Linux 1.7 or 1.8 (found $ASTRA_SERIES)" >&2; exit 1; }
+NAME=siberia-sandbox-offline-$VER-astra$ASTRA_SERIES
 DEST=$OUT/$NAME
 eval "$(sed -n '/^PKGS=(/,/)/p' "$ROOT/install-siberia.sh")"   # same package list as the installer
 
@@ -45,14 +48,20 @@ echo "    $(find "$DEST/debs" -name '*.deb' | wc -l) .deb, $(du -sh "$DEST/debs"
 echo "==> downloading Python wheels"
 TMPV=$(mktemp -d)
 python3 -m venv "$TMPV/v"
-"$TMPV/v/bin/pip" download -q --disable-pip-version-check -d "$DEST/wheels" -r "$ROOT/requirements.txt"
+if python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))'; then
+  "$TMPV/v/bin/pip" download -q --disable-pip-version-check -d "$DEST/wheels" -r "$ROOT/requirements.txt"
+else  # Python 3.7: bundle a newer pip too (pip 18 cannot install manylinux2014 wheels)
+  "$TMPV/v/bin/pip" install -q --disable-pip-version-check -U "pip<24.1"
+  "$TMPV/v/bin/pip" download -q --disable-pip-version-check -d "$DEST/wheels" "pip<24.1" -r "$ROOT/requirements-py37.txt"
+fi
 rm -rf "$TMPV"
 echo "    $(find "$DEST/wheels" -type f | wc -l) files"
 
 echo "==> source + scripts"
-cp -r "$ROOT/siberia" "$ROOT/rules" "$ROOT/deploy" "$ROOT/tests" "$ROOT/requirements.txt" \
+cp -r "$ROOT/siberia" "$ROOT/rules" "$ROOT/deploy" "$ROOT/tests" "$ROOT"/requirements*.txt \
       "$ROOT/install-siberia.sh" "$ROOT/README.md" "$ROOT/LICENSE" "$DEST/"
 find "$DEST" -name '__pycache__' -prune -exec rm -rf {} +
+echo "$ASTRA_SERIES" > "$DEST/ASTRA_TARGET"
 cat > "$DEST/install-offline.sh" <<'SH'
 #!/bin/bash
 # SIBERIA SANDBOX — offline installation (no internet needed).   sudo bash install-offline.sh
@@ -64,11 +73,12 @@ SIBERIA_OFFLINE=1 exec bash ./install-siberia.sh "$@"
 SH
 chmod +x "$DEST/install-offline.sh" "$DEST/install-siberia.sh"
 cat > "$DEST/УСТАНОВКА.txt" <<TXT
-SIBERIA SANDBOX $VER — офлайн-установка
+SIBERIA SANDBOX $VER — офлайн-установка для Astra Linux $ASTRA_SERIES
 Разработчик: Иван Сергеевич Бычков (Поль)
 
-Требования: выделенный сервер/ВМ Astra Linux 1.8 x86_64, root, 4+ ГБ ОЗУ, 10+ ГБ на /var.
+Требования: выделенный сервер/ВМ Astra Linux $ASTRA_SERIES.x x86_64, root, 4+ ГБ ОЗУ, 10+ ГБ на /var.
 Интернет не нужен: системные пакеты ставятся из debs/, Python-модули из wheels/.
+Комплект только для Astra $ASTRA_SERIES: для другой версии Astra нужен свой комплект.
 
 1. Скопируйте эту папку на сервер (флешка, scp).
 2. Выполните:      sudo bash install-offline.sh

@@ -84,7 +84,7 @@ def summarize(dynamic: dict[str, Any]) -> dict[str, Any]:
         "connections": _uniq(connects),
         "binds": _uniq(binds),
         "dns": _uniq([n["qname"] for n in net if n.get("proto") == "dns"]),
-        "http": [n["http"] | {"dst": n.get("dst"), "dport": n.get("dport")}
+        "http": [{**n["http"], "dst": n.get("dst"), "dport": n.get("dport")}
                  for n in net if n.get("proto") == "http"][:200],
         "tls": _uniq([{"sni": n.get("sni"), "dst": n.get("dst"), "dport": n.get("dport")}
                       for n in net if n.get("proto") == "tls"]),

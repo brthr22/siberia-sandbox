@@ -11,6 +11,7 @@ from typing import Any
 
 from .. import db
 from ..config import SETTINGS
+from ..compat import unlink_quiet
 
 MAX_ARCHIVE_FILES = 25
 MAX_UNPACKED_TOTAL = 256 << 20
@@ -69,7 +70,7 @@ def purge_task(task: dict[str, Any]) -> None:
     db.delete_task(task["id"])
     shutil.rmtree(SETTINGS.tasks_dir / str(task["id"]), ignore_errors=True)
     if not db.sha256_in_use(task["sha256"]):
-        (SETTINGS.samples_dir / task["sha256"]).unlink(missing_ok=True)
+        unlink_quiet(SETTINGS.samples_dir / task["sha256"])
 
 
 def submit(filename: str, data: bytes, timeout: int, options: dict[str, Any],
@@ -102,7 +103,7 @@ def zip_with_password(src: Path, arcname: str, password: str) -> Path:
     out = tmpdir / f"{arcname}.zip"
     res = subprocess.run(["7z", "a", "-tzip", f"-p{password}", str(out), str(staged)],
                          capture_output=True, text=True, timeout=120, check=False)
-    staged.unlink(missing_ok=True)
+    unlink_quiet(staged)
     if res.returncode != 0:
         shutil.rmtree(tmpdir, ignore_errors=True)
         raise RuntimeError(f"7z failed: {res.stderr.strip()[:200]}")

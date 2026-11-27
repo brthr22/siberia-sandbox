@@ -36,5 +36,6 @@ env.filters["size"] = _size
 
 def render(request: Request, name: str, user: dict[str, Any] | None, status_code: int = 200,
            **ctx: Any) -> HTMLResponse:
-    return templates.TemplateResponse(request, name, {"user": user, "csrf": csrf_token(request), **ctx},
-                                      status_code=status_code)
+    # rendered directly: TemplateResponse changed its signature between Starlette 0.27 (Astra 1.7) and 0.4x
+    html = env.get_template(name).render(request=request, user=user, csrf=csrf_token(request), **ctx)
+    return HTMLResponse(html, status_code=status_code)

@@ -68,7 +68,7 @@ def set_session_cookie(response: Response, token: str) -> None:
 
 
 def _public(user: dict[str, Any], via: str) -> dict[str, Any]:
-    return {k: user[k] for k in ("id", "username", "full_name", "role")} | {"via": via}
+    return {**{k: user[k] for k in ("id", "username", "full_name", "role")}, "via": via}
 
 
 def current_user(request: Request) -> dict[str, Any]:

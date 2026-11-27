@@ -82,6 +82,15 @@ check "analyst downloads sample" "$(code -b "$TMP/n" "$B/task/$ID1/sample")" 200
 T2=$(csrf "$TMP/n2" "/task/$ID1")
 check "other analyst cannot delete" "$(code -b "$TMP/n2" -d "csrf=$T2" "$B/task/$ID1/delete")" 403
 
+for id in "$ID1" "$ID2"; do  # the verdict alone may come from static analysis: prove it really ran
+  curl -sk -b "$TMP/n" "$B/api/task/$id" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)["report"]; d = r["dynamic"]
+sys.exit(0 if (d.get("timed_out") or d.get("exit_code") not in (None, 126, 127)) and "setpriv:" not in d.get("stderr", "")
+         and r["behavior"]["event_count"] > 0 else 1)' \
+    && ok "task $id executed in sandbox (auditd events)" || bad "task $id executed in sandbox"
+done
+
 echo "== CAPE features"
 curl -sk -b "$TMP/n" "$B/api/task/$ID2" | python3 -c '
 import json, sys

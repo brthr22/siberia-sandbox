@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ from ..config import SETTINGS
 from ..static import basic, yara_scan
 from . import audit_parser
 from .netns import NetNamespace
+from ..compat import unlink_quiet
 
 log = logging.getLogger("siberia.runner")
 
@@ -60,6 +62,26 @@ def _prepare_dirs(task_dir: Path, sample: Path, name: str) -> Path:
     return rw
 
 
+@lru_cache(maxsize=1)
+def _caps_drop_spec() -> str:
+    """Capability spec that drops everything.
+
+    util-linux 2.33 (Astra 1.7) links an old libcap-ng that rejects "-all", so fall back to
+    the explicit list setpriv knows. Fails closed: no caps list -> no detonation.
+    """
+    probe = subprocess.run(["setpriv", "--inh-caps=-all", "--bounding-set=-all", "true"],
+                           capture_output=True, check=False, timeout=10)
+    if probe.returncode == 0:
+        return "-all"
+    listed = subprocess.run(["setpriv", "--list-caps"], capture_output=True, text=True,
+                            check=False, timeout=10).stdout.split()
+    # names as printed ("chown", ... and "cap_38" for caps libcap-ng has no name for) are accepted back
+    caps = [c for c in listed if c.isidentifier()]
+    if not caps:
+        raise RuntimeError("setpriv: cannot drop capabilities (no --list-caps output)")
+    return ",".join(f"-{c}" for c in caps)
+
+
 def _bwrap_cmd(rw: Path, argv: list[str]) -> list[str]:
     # Root is bwrap's own tmpfs: only system dirs are visible (read-only), so
     # /var/lib/siberia, /opt/siberia, /root and real /home never reach the sample.
@@ -75,7 +97,8 @@ def _bwrap_cmd(rw: Path, argv: list[str]) -> list[str]:
             "--setenv", "PATH", SAFE_PATH, "--setenv", "LANG", "ru_RU.UTF-8",
             "--",
             "setpriv", f"--reuid={SETTINGS.run_uid}", f"--regid={SETTINGS.run_gid}",
-            "--clear-groups", "--inh-caps=-all", "--bounding-set=-all", "--no-new-privs"]
+            "--clear-groups", f"--inh-caps={_caps_drop_spec()}", f"--bounding-set={_caps_drop_spec()}",
+            "--no-new-privs"]
     return cmd + argv
 
 
@@ -170,7 +193,7 @@ def detonate(task_id: int, sample: Path, kind: str, name: str, timeout: int,
     task_dir.mkdir(parents=True, exist_ok=True)
     rw = _prepare_dirs(task_dir, sample, name)
     fakenet_log, pcap = task_dir / "fakenet.jsonl", task_dir / "dump.pcap"
-    fakenet_log.unlink(missing_ok=True)
+    unlink_quiet(fakenet_log)
     result: dict[str, Any] = {"timeout": timeout, "command": _sample_argv(kind, name, args or [])}
     with NetNamespace(f"sib{task_id % 100000}") as ns:
         pre = ns.exec_prefix()

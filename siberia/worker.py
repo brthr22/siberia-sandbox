@@ -18,6 +18,7 @@ from .config import SETTINGS
 from .dynamic import runner
 from .static import elf as elf_static
 from .static import run_static
+from .compat import unlink_quiet
 
 log = logging.getLogger("siberia.worker")
 POLL_SECONDS = 2
@@ -172,7 +173,7 @@ def cleanup() -> None:
         db.delete_task(task_id)
         shutil.rmtree(SETTINGS.tasks_dir / str(task_id), ignore_errors=True)
         if not db.sha256_in_use(task["sha256"]):
-            (SETTINGS.samples_dir / task["sha256"]).unlink(missing_ok=True)
+            unlink_quiet(SETTINGS.samples_dir / task["sha256"])
         removed += 1
     purged = users.purge_audit(SETTINGS.audit_retention_days)
     if removed or purged:

@@ -15,7 +15,7 @@ def hashes(path: Path) -> dict[str, str]:
     algos = {"md5": hashlib.md5(), "sha1": hashlib.sha1(),
              "sha256": hashlib.sha256(), "sha512": hashlib.sha512()}
     with path.open("rb") as fh:
-        while chunk := fh.read(CHUNK):
+        for chunk in iter(lambda: fh.read(CHUNK), b""):  # no walrus: Python 3.7 (Astra 1.7)
             for h in algos.values():
                 h.update(chunk)
     return {name: h.hexdigest() for name, h in algos.items()}

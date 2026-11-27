@@ -4,7 +4,7 @@ from __future__ import annotations
 import shutil
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Dict, List
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
@@ -48,7 +48,7 @@ async def _to_login(request: Request, _exc: LoginRequired) -> RedirectResponse:
     return RedirectResponse(f"/login?next={quote(target)}", status_code=303)
 
 
-def _task_or_404(task_id: int) -> dict[str, Any]:
+def _task_or_404(task_id: int) -> Dict[str, Any]:
     task = db.get_task(task_id)
     if task is None:
         raise HTTPException(404, "Задача не найдена")
@@ -172,7 +172,7 @@ def download_pcap(request: Request, task_id: int, user: dict = Depends(analyst))
                         media_type="application/vnd.tcpdump.pcap")
 
 
-def _report_or_404(task_id: int) -> dict[str, Any]:
+def _report_or_404(task_id: int) -> Dict[str, Any]:
     report = load_report(task_id)
     if report is None:
         raise HTTPException(404, "Отчёт ещё не готов")
@@ -196,19 +196,20 @@ def iocs_txt(task_id: int, user: dict = Depends(viewer)) -> PlainTextResponse:
 
 
 # ---------------------------------------------------------------- REST API
+# Route return types use typing.Dict/List: FastAPI evaluates them at runtime (Python 3.7 on Astra 1.7).
 @app.get("/api/status")
-def api_status(user: dict = Depends(viewer)) -> dict[str, Any]:
+def api_status(user: dict = Depends(viewer)) -> Dict[str, Any]:
     return {"product": "SIBERIA SANDBOX", "stats": db.stats(), "user": user["username"]}
 
 
 @app.get("/api/tasks")
 def api_tasks(q: str = "", status: str = "", limit: int = 50, offset: int = 0,
-              user: dict = Depends(viewer)) -> list[dict[str, Any]]:
+              user: dict = Depends(viewer)) -> List[Dict[str, Any]]:
     return db.list_tasks(limit=limit, offset=offset, query=q[:100], status=status)
 
 
 @app.get("/api/task/{task_id}")
-def api_task(task_id: int, user: dict = Depends(viewer)) -> dict[str, Any]:
+def api_task(task_id: int, user: dict = Depends(viewer)) -> Dict[str, Any]:
     task = _task_or_404(task_id)
     return {"task": task, "report": load_report(task_id) if task["status"] == "reported" else None}
 
@@ -216,7 +217,7 @@ def api_task(task_id: int, user: dict = Depends(viewer)) -> dict[str, Any]:
 @app.post("/api/submit")
 async def api_submit(request: Request, file: UploadFile = File(...), timeout: int = Form(60),
                      tags: str = Form(""), static_only: bool = Form(False), unpack: bool = Form(False),
-                     archive_password: str = Form(""), user: dict = Depends(analyst)) -> dict[str, Any]:
+                     archive_password: str = Form(""), user: dict = Depends(analyst)) -> Dict[str, Any]:
     if user["via"] != "api":
         raise HTTPException(403, "API требует Bearer-токен")
     ids = await _submit(request, user, file, timeout, tags, "", static_only, unpack, archive_password)
@@ -224,12 +225,12 @@ async def api_submit(request: Request, file: UploadFile = File(...), timeout: in
 
 
 @app.get("/api/hash/{value}")
-def api_hash(value: str, user: dict = Depends(viewer)) -> list[dict[str, Any]]:
+def api_hash(value: str, user: dict = Depends(viewer)) -> List[Dict[str, Any]]:
     return db.list_tasks(limit=50, query=value.lower().strip()[:128])
 
 
 @app.get("/api/me")
-def api_me(request: Request) -> dict[str, Any]:
+def api_me(request: Request) -> Dict[str, Any]:
     return current_user(request)
 
 

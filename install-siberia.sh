@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-#  SIBERIA SANDBOX — installer for Astra Linux 1.8 (Special Edition)
+#  SIBERIA SANDBOX — installer for Astra Linux 1.7.x / 1.8.x (Special Edition)
 #  Разработчик: Иван Сергеевич Бычков (Поль)
 #
 #  OFFLINE (closed networks): use the bundle built by tools/build-offline.sh:
@@ -31,6 +31,8 @@ ENV_FILE=$CONF_DIR/siberia.env
 TLS_DIR=$CONF_DIR/tls
 RUN_UID=64000
 ASTRA_REPO_LIST=/etc/apt/sources.list.d/siberia-astra-online.list
+ASTRA_VER=$(cat /etc/astra_version 2>/dev/null || echo "?")
+ASTRA_SERIES=$(cut -d. -f1,2 <<<"$ASTRA_VER")   # 1.7 | 1.8
 PKGS=(python3-venv python3-pip bubblewrap auditd tcpdump yara iproute2 iptables file p7zip-full
       util-linux procps openssl curl ca-certificates psmisc)
 
@@ -43,8 +45,11 @@ die()  { printf '%s[x]%s %s\n' "$c_err" "$c_end" "$*" >&2; exit 1; }
 preflight() {
   [[ $EUID -eq 0 ]] || die "запустите от root: sudo bash install-siberia.sh"
   [[ -f /etc/astra_version ]] || warn "это не Astra Linux — установка не тестировалась"
-  local ver; ver=$(cat /etc/astra_version 2>/dev/null || echo "?")
-  [[ $ver == 1.8* ]] || warn "проверено на Astra 1.8, обнаружена $ver"
+  case $ASTRA_VER in
+    1.7*|1.8*) echo "    Astra Linux $ASTRA_VER, Python $(python3 -c 'import platform; print(platform.python_version())')" ;;
+    *) warn "проверено на Astra 1.7.x и 1.8.x, обнаружена $ASTRA_VER" ;;
+  esac
+  python3 -c 'import sys; sys.exit(sys.version_info < (3, 7))' || die "нужен Python 3.7 или новее"
   [[ $(uname -m) == x86_64 ]] || die "нужна архитектура x86_64"
   [[ $PORT =~ ^[0-9]+$ ]] && (( PORT >= 1024 && PORT <= 65535 )) || die "SIBERIA_PORT должен быть 1024-65535"
   [[ $ADMIN =~ ^[a-z0-9._-]{2,32}$ ]] || die "SIBERIA_ADMIN: 2-32 символа a-z 0-9 . _ -"
@@ -99,6 +104,8 @@ wait_dpkg_lock() {
 install_packages_offline() {
   local here; here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   [[ -f $here/debs/Packages ]] || die "офлайн-режим: нет каталога debs/ рядом со скриптом"
+  local target; target=$(cat "$here/ASTRA_TARGET" 2>/dev/null || echo "?")
+  [[ $target == "$ASTRA_SERIES" ]]     || die "комплект собран для Astra $target, а здесь Astra $ASTRA_VER — нужен комплект для $ASTRA_SERIES"
   local tmp; tmp=$(mktemp -d)
   echo "deb [trusted=yes] file:$here/debs ./" > "$tmp/sources.list"
   mkdir -p "$tmp/lists/partial"
@@ -114,19 +121,38 @@ install_packages_offline() {
   echo "    установлено из комплекта: $1"
 }
 
-install_packages() {
-  step "Пакеты"
-  local missing; missing=$(missing_packages)
-  if [[ -z $missing ]]; then echo "    все пакеты уже установлены"; return; fi
-  if [[ -n "${SIBERIA_OFFLINE:-}" ]]; then install_packages_offline "$missing"; return; fi
-  if [[ -z "${SIBERIA_SKIP_REPOS:-}" && ! -f $ASTRA_REPO_LIST ]] \
-     && ! grep -rqs 'dl.astralinux.ru' /etc/apt/sources.list /etc/apt/sources.list.d/; then
+# yara lives in repository-extended, which a default Astra install does not enable
+add_astra_repos() {
+  [[ -f $ASTRA_REPO_LIST ]] && return
+  local srcs=(/etc/apt/sources.list /etc/apt/sources.list.d/*.list) main
+  grep -hqs '^deb .*repository-extended' "${srcs[@]}" && return
+  main=$(grep -hs '^deb .*dl.astralinux.ru.*repository-main' "${srcs[@]}" | head -1 || true)
+  if [[ -n $main ]]; then
+    echo "    подключаю repository-extended рядом с repository-main -> $ASTRA_REPO_LIST"
+    sed 's/repository-main/repository-extended/' <<<"$main" > "$ASTRA_REPO_LIST"
+  elif [[ $ASTRA_SERIES == 1.7 ]]; then
+    echo "    подключаю онлайн-репозитории Astra 1.7 -> $ASTRA_REPO_LIST"
+    cat > "$ASTRA_REPO_LIST" <<EOF
+deb https://dl.astralinux.ru/astra/stable/1.7_x86-64/repository-main/ 1.7_x86-64 main contrib non-free
+deb https://dl.astralinux.ru/astra/stable/1.7_x86-64/repository-update/ 1.7_x86-64 main contrib non-free
+deb https://dl.astralinux.ru/astra/stable/1.7_x86-64/repository-base/ 1.7_x86-64 main contrib non-free
+deb https://dl.astralinux.ru/astra/stable/1.7_x86-64/repository-extended/ 1.7_x86-64 main contrib non-free
+EOF
+  else
     echo "    подключаю онлайн-репозитории Astra 1.8 -> $ASTRA_REPO_LIST"
     cat > "$ASTRA_REPO_LIST" <<EOF
 deb https://dl.astralinux.ru/astra/stable/1.8_x86-64/repository-main/ 1.8_x86-64 main contrib non-free non-free-firmware
 deb https://dl.astralinux.ru/astra/stable/1.8_x86-64/repository-extended/ 1.8_x86-64 main contrib non-free non-free-firmware
 EOF
   fi
+}
+
+install_packages() {
+  step "Пакеты"
+  local missing; missing=$(missing_packages)
+  if [[ -z $missing ]]; then echo "    все пакеты уже установлены"; return; fi
+  if [[ -n "${SIBERIA_OFFLINE:-}" ]]; then install_packages_offline "$missing"; return; fi
+  [[ -z "${SIBERIA_SKIP_REPOS:-}" ]] && add_astra_repos
   wait_dpkg_lock
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -q >/dev/null || die "apt-get update завершился ошибкой"
@@ -171,15 +197,20 @@ install_code() {
   step "Код и окружение Python"
   mkdir -p "$HOME_DIR"
   rm -rf "$HOME_DIR/siberia" "$HOME_DIR/rules" "$HOME_DIR/deploy"
-  cp -r "$SRC/siberia" "$SRC/rules" "$SRC/deploy" "$SRC/requirements.txt" "$HOME_DIR/"
+  cp -r "$SRC/siberia" "$SRC/rules" "$SRC/deploy" "$SRC"/requirements*.txt "$HOME_DIR/"
   find "$HOME_DIR" -name '__pycache__' -prune -exec rm -rf {} +
   [[ -x $HOME_DIR/venv/bin/python ]] || python3 -m venv "$HOME_DIR/venv"
-  local pip_src=()
+  local pip_src=() req=requirements.txt
   if [[ -d $SRC/wheels ]]; then
     pip_src=(--no-index --find-links "$SRC/wheels")
     echo "    Python-модули из комплекта wheels/"
   fi
-  "$HOME_DIR/venv/bin/pip" install -q --disable-pip-version-check "${pip_src[@]}" -r "$HOME_DIR/requirements.txt" \
+  if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 8))'; then
+    req=requirements-py37.txt   # Astra 1.7: Python 3.7; its pip 18 cannot install manylinux2014 wheels
+    "$HOME_DIR/venv/bin/pip" install -q --disable-pip-version-check "${pip_src[@]}" -U "pip<24.1"       || die "не удалось обновить pip в окружении"
+  fi
+  echo "    зависимости: $req"
+  "$HOME_DIR/venv/bin/pip" install -q --disable-pip-version-check "${pip_src[@]}" -r "$SRC/$req" \
     || die "pip install не удался (офлайн: проверьте wheels/; онлайн: доступ к PyPI или PIP_INDEX_URL)"
   cat > /usr/local/sbin/siberia-admin <<EOF
 #!/bin/sh

@@ -1,13 +1,15 @@
 #!/bin/bash
 # SIBERIA SANDBOX end-to-end check on an installed server.  Run as root:  sudo bash tests/e2e.sh
-# Uses the initial admin from /root/siberia-initial-admin.txt, creates throwaway e2e users,
+# Creates its own throwaway e2e admin and users (real accounts and their passwords are not touched),
 # detonates the harmless test samples and verifies roles, security controls and reports.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 PORT=$(sed -n 's/^SIBERIA_PORT=//p' /etc/siberia/siberia.env); B="https://127.0.0.1:${PORT:-8080}"
-ADMIN_USER=$(sed -n 's/^login: //p' /root/siberia-initial-admin.txt)
-ADMIN_PW=$(sed -n 's/^password: //p' /root/siberia-initial-admin.txt)
 RUN=$(date +%s | tail -c 6)  # unique e2e usernames per run
+ADMIN_USER=e2e-admin-$RUN
+ADMIN_PW="E2e-Adm1n-$RUN-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+printf '%s\n' "$ADMIN_PW" | siberia-admin create-user "$ADMIN_USER" --role admin --name E2E >/dev/null \
+  || { echo "cannot create e2e admin (run as root after install)" >&2; exit 1; }
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); printf '  ok   %s\n' "$1"; }
@@ -120,6 +122,7 @@ check "old session revoked after password change" "$(code -b "$TMP/n2" "$B/")" 3
 echo "== cleanup e2e users"
 for u in e2e-analyst-$RUN e2e-viewer-$RUN e2e-analyst2-$RUN; do siberia-admin disable "$u" >/dev/null 2>&1; done
 check "disabled user session revoked" "$(code -b "$TMP/n" "$B/")" 303
+siberia-admin disable "$ADMIN_USER" >/dev/null 2>&1
 check "disabled user's token revoked" "$(code -H "Authorization: Bearer $TOKEN" "$B/api/tasks")" 401
 
 printf '\nPASS %d  FAIL %d\n' "$PASS" "$FAIL"
